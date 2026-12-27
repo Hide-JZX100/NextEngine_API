@@ -69,3 +69,21 @@ function logDateColumn_(label, sheet, startRow, numRows) {
     );
   });
 }
+
+
+/**
+ * 有効な全メーカーの貼付開始行を確認する(書き込みなし)
+ */
+function checkAllMakers() {
+  const sourceSS = openSpreadsheet(SOURCE_SPREADSHEET_ID);
+  getActiveMakers().forEach(config => {
+    try {
+      const sourceSheet = getSheet(sourceSS, config.sheetName);
+      const targetSheet = getSheet(openSpreadsheet(config.targetId), config.targetSheetName || TARGET_SHEET_NAME);
+      const lastRow = getLastRowWithData(targetSheet);
+      console.log(`OK ${config.name}: 開始行=${calculateStartRow(sourceSheet, targetSheet)} / 最終行=${lastRow}`);
+    } catch (error) {
+      console.error(`NG ${config.name}: ${error.message}`);
+    }
+  });
+}
