@@ -230,7 +230,10 @@ function calculateStartRow(sourceSheet, targetSheet) {
 /**
  * 日付をYYYY/MM/DD形式の文字列に変換
  * 
- * @param {Date|string} date - 日付
+ * セルの表示形式によって getValue() が Date ではなく
+ * シリアル値(数値)を返す場合も、同じ形式に揃えます。
+ * 
+ * @param {Date|string|number} date - 日付
  * @return {string} YYYY/MM/DD形式の文字列
  */
 function formatDateToString(date) {
