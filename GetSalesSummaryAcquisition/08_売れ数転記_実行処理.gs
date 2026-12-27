@@ -200,31 +200,61 @@ function calculateStartRow(sourceSheet, targetSheet) {
   // コピー先の最終行を取得
   const targetLastRow = getLastRowWithData(targetSheet);
 
+  // コピー元A2～A8がすべて日付として読めるか確認
+  const sourceDates = sourceSheet
+    .getRange(COPY_ROW_CONFIG.startRow, 1, COPY_ROW_CONFIG.rowCount, 1)
+    .getValues()
+    .map(row => formatDateToString(row[0]));
+  sourceDates.forEach((date, i) => {
+    if (!isDateString(date)) {
+      throw new Error(`コピー元A${COPY_ROW_CONFIG.startRow + i}が日付として読めません: "${date}"`);
+    }
+  });
+
   // コピー先が空の場合(ヘッダーのみ)
   if (targetLastRow <= 1) {
     return 2; // 2行目から開始
   }
 
-  // コピー元の週の開始日を取得(2行目のA列)
-  const sourceStartDate = sourceSheet.getRange(COPY_ROW_CONFIG.startRow, 1).getValue();
-  const sourceStartDateStr = formatDateToString(sourceStartDate);
+  // コピー元の週の開始日(2行目のA列)
+  const sourceStartDateStr = sourceDates[0];
 
   // コピー先の最終7行の日付範囲を確認
   const targetStartRow = Math.max(2, targetLastRow - COPY_ROW_CONFIG.rowCount + 1);
-  const targetDateRange = targetSheet.getRange(targetStartRow, 1, targetLastRow - targetStartRow + 1, 1).getValues();
+  const targetDates = targetSheet
+    .getRange(targetStartRow, 1, targetLastRow - targetStartRow + 1, 1)
+    .getValues()
+    .map(row => formatDateToString(row[0]));
 
-  // コピー元の開始日がコピー先の最終7行の中にあるか検索
-  for (let i = 0; i < targetDateRange.length; i++) {
-    const targetDateStr = formatDateToString(targetDateRange[i][0]);
+  // データが少ないシートは、先頭の見出し行をチェック対象から外す
+  let first = 0;
+  if (targetStartRow === 2) {
+    while (first < targetDates.length && !isDateString(targetDates[first])) first++;
+  }
 
-    if (targetDateStr === sourceStartDateStr) {
-      // 一致 → この行から上書き
-      return targetStartRow + i;
+  // コピー先の末尾が日付かつ昇順(重複なし)か確認
+  for (let i = first; i < targetDates.length; i++) {
+    if (!isDateString(targetDates[i])) {
+      throw new Error(`コピー先A${targetStartRow + i}が日付として読めません: "${targetDates[i]}"`);
+    }
+    if (i > first && targetDates[i] <= targetDates[i - 1]) {
+      throw new Error(`コピー先A${targetStartRow + i}の日付が昇順でないか重複しています: ${targetDates[i]}`);
     }
   }
 
-  // 一致なし → 追記
-  return targetLastRow + 1;
+  // コピー元の開始日がコピー先の最終7行の中にあれば、その行から上書き
+  const matchIndex = targetDates.indexOf(sourceStartDateStr);
+  if (matchIndex !== -1) {
+    return targetStartRow + matchIndex;
+  }
+
+  // 追記する場合は、開始日がコピー先の最終日より後であること
+  const lastDate = targetDates[targetDates.length - 1];
+  if (first < targetDates.length && sourceStartDateStr <= lastDate) {
+    throw new Error(`日付が重なるため追記を中止しました(元の開始日: ${sourceStartDateStr} / 先の最終日: ${lastDate})`);
+  }
+
+   return targetLastRow + 1;
 }
 
 /**
