@@ -186,15 +186,17 @@ function getLastRowWithData(sheet) {
  * 重複がある場合は上書き位置を、なければ追記位置を返します。
  * 
  * 【判定ロジック】
- * 1. コピー先の最終7行の範囲を確認
- * 2. コピー元の週の開始日(2行目)を確認
- * 3. コピー元の開始日がコピー先の範囲内にあるか判定
+ * 1. コピー元A2～A8がすべて日付として読めるか確認
+ * 2. コピー先の最終7行が日付かつ昇順(重複なし)か確認
+ * 3. コピー元の開始日(2行目)がコピー先の範囲内にあるか判定
  *    - 範囲内 → その日付から上書き
- *    - 範囲外 → 追記
+ *    - 範囲外で、コピー先の最終日より後 → 追記
+ *    - それ以外 → エラー(重複追記を防止)
  * 
  * @param {GoogleAppsScript.Spreadsheet.Sheet} sourceSheet - コピー元シート
  * @param {GoogleAppsScript.Spreadsheet.Sheet} targetSheet - コピー先シート
  * @return {number} 貼付開始行
+ * @throws {Error} 日付が読めない・並びが不正・日付が重なる追記になる場合
  */
 function calculateStartRow(sourceSheet, targetSheet) {
   // コピー先の最終行を取得
