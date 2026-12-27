@@ -251,7 +251,26 @@ function formatDateToString(date) {
     return `${year}/${month}/${day}`;
   }
 
+  // シリアル値の場合(2000/01/01～2099/12/31の範囲のみ日付とみなす)
+  if (typeof date === 'number' && date >= 36526 && date <= 73050) {
+    // 25569 は 1970/01/01 のシリアル値。UTCで計算してタイムゾーンの影響を避ける
+    const d = new Date((Math.floor(date) - 25569) * 86400000);
+    const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return `${d.getUTCFullYear()}/${month}/${day}`;
+  }
+
   return String(date);
+}
+
+/**
+ * YYYY/MM/DD形式の文字列かどうかを判定
+ * 
+ * @param {string} value - formatDateToString() の戻り値
+ * @return {boolean} YYYY/MM/DD形式なら true
+ */
+function isDateString(value) {
+  return /^\d{4}\/\d{2}\/\d{2}$/.test(value);
 }
 
 // =============================================================================
