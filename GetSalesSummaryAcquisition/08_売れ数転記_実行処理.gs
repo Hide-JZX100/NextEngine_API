@@ -256,7 +256,7 @@ function calculateStartRow(sourceSheet, targetSheet) {
     throw new Error(`日付が重なるため追記を中止しました(元の開始日: ${sourceStartDateStr} / 先の最終日: ${lastDate})`);
   }
 
-   return targetLastRow + 1;
+  return targetLastRow + 1;
 }
 
 /**
