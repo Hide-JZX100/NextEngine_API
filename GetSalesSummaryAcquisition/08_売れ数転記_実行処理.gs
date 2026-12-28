@@ -186,51 +186,86 @@ function getLastRowWithData(sheet) {
  * 重複がある場合は上書き位置を、なければ追記位置を返します。
  * 
  * 【判定ロジック】
- * 1. コピー先の最終7行の範囲を確認
- * 2. コピー元の週の開始日(2行目)を確認
- * 3. コピー元の開始日がコピー先の範囲内にあるか判定
+ * 1. コピー元A2～A8がすべて日付として読めるか確認
+ * 2. コピー先の最終7行が日付かつ昇順(重複なし)か確認
+ * 3. コピー元の開始日(2行目)がコピー先の範囲内にあるか判定
  *    - 範囲内 → その日付から上書き
- *    - 範囲外 → 追記
+ *    - 範囲外で、コピー先の最終日より後 → 追記
+ *    - それ以外 → エラー(重複追記を防止)
  * 
  * @param {GoogleAppsScript.Spreadsheet.Sheet} sourceSheet - コピー元シート
  * @param {GoogleAppsScript.Spreadsheet.Sheet} targetSheet - コピー先シート
  * @return {number} 貼付開始行
+ * @throws {Error} 日付が読めない・並びが不正・日付が重なる追記になる場合
  */
 function calculateStartRow(sourceSheet, targetSheet) {
   // コピー先の最終行を取得
   const targetLastRow = getLastRowWithData(targetSheet);
+
+  // コピー元A2～A8がすべて日付として読めるか確認
+  const sourceDates = sourceSheet
+    .getRange(COPY_ROW_CONFIG.startRow, 1, COPY_ROW_CONFIG.rowCount, 1)
+    .getValues()
+    .map(row => formatDateToString(row[0]));
+  sourceDates.forEach((date, i) => {
+    if (!isDateString(date)) {
+      throw new Error(`コピー元A${COPY_ROW_CONFIG.startRow + i}が日付として読めません: "${date}"`);
+    }
+  });
 
   // コピー先が空の場合(ヘッダーのみ)
   if (targetLastRow <= 1) {
     return 2; // 2行目から開始
   }
 
-  // コピー元の週の開始日を取得(2行目のA列)
-  const sourceStartDate = sourceSheet.getRange(COPY_ROW_CONFIG.startRow, 1).getValue();
-  const sourceStartDateStr = formatDateToString(sourceStartDate);
+  // コピー元の週の開始日(2行目のA列)
+  const sourceStartDateStr = sourceDates[0];
 
   // コピー先の最終7行の日付範囲を確認
   const targetStartRow = Math.max(2, targetLastRow - COPY_ROW_CONFIG.rowCount + 1);
-  const targetDateRange = targetSheet.getRange(targetStartRow, 1, targetLastRow - targetStartRow + 1, 1).getValues();
+  const targetDates = targetSheet
+    .getRange(targetStartRow, 1, targetLastRow - targetStartRow + 1, 1)
+    .getValues()
+    .map(row => formatDateToString(row[0]));
 
-  // コピー元の開始日がコピー先の最終7行の中にあるか検索
-  for (let i = 0; i < targetDateRange.length; i++) {
-    const targetDateStr = formatDateToString(targetDateRange[i][0]);
+  // データが少ないシートは、先頭の見出し行をチェック対象から外す
+  let first = 0;
+  if (targetStartRow === 2) {
+    while (first < targetDates.length && !isDateString(targetDates[first])) first++;
+  }
 
-    if (targetDateStr === sourceStartDateStr) {
-      // 一致 → この行から上書き
-      return targetStartRow + i;
+  // コピー先の末尾が日付かつ昇順(重複なし)か確認
+  for (let i = first; i < targetDates.length; i++) {
+    if (!isDateString(targetDates[i])) {
+      throw new Error(`コピー先A${targetStartRow + i}が日付として読めません: "${targetDates[i]}"`);
+    }
+    if (i > first && targetDates[i] <= targetDates[i - 1]) {
+      throw new Error(`コピー先A${targetStartRow + i}の日付が昇順でないか重複しています: ${targetDates[i]}`);
     }
   }
 
-  // 一致なし → 追記
+  // コピー元の開始日がコピー先の最終7行の中にあれば、その行から上書き
+  const matchIndex = targetDates.indexOf(sourceStartDateStr);
+  if (matchIndex !== -1) {
+    return targetStartRow + matchIndex;
+  }
+
+  // 追記する場合は、開始日がコピー先の最終日より後であること
+  const lastDate = targetDates[targetDates.length - 1];
+  if (first < targetDates.length && sourceStartDateStr <= lastDate) {
+    throw new Error(`日付が重なるため追記を中止しました(元の開始日: ${sourceStartDateStr} / 先の最終日: ${lastDate})`);
+  }
+
   return targetLastRow + 1;
 }
 
 /**
  * 日付をYYYY/MM/DD形式の文字列に変換
  * 
- * @param {Date|string} date - 日付
+ * セルの表示形式によって getValue() が Date ではなく
+ * シリアル値(数値)を返す場合も、同じ形式に揃えます。
+ * 
+ * @param {Date|string|number} date - 日付
  * @return {string} YYYY/MM/DD形式の文字列
  */
 function formatDateToString(date) {
@@ -251,7 +286,26 @@ function formatDateToString(date) {
     return `${year}/${month}/${day}`;
   }
 
+  // シリアル値の場合(2000/01/01～2099/12/31の範囲のみ日付とみなす)
+  if (typeof date === 'number' && date >= 36526 && date <= 73050) {
+    // 25569 は 1970/01/01 のシリアル値。UTCで計算してタイムゾーンの影響を避ける
+    const d = new Date((Math.floor(date) - 25569) * 86400000);
+    const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return `${d.getUTCFullYear()}/${month}/${day}`;
+  }
+
   return String(date);
+}
+
+/**
+ * YYYY/MM/DD形式の文字列かどうかを判定
+ * 
+ * @param {string} value - formatDateToString() の戻り値
+ * @return {boolean} YYYY/MM/DD形式なら true
+ */
+function isDateString(value) {
+  return /^\d{4}\/\d{2}\/\d{2}$/.test(value);
 }
 
 // =============================================================================
